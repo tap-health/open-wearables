@@ -90,6 +90,7 @@ EXAMPLE_PAYLOADS: dict[str, dict] = {
             "duration_seconds": 30600.0,
             "source": _SOURCE_OURA,
             "efficiency_percent": 88.5,
+            "asleep_minutes": 395,
             "stages": {
                 "awake_minutes": 12,
                 "light_minutes": 210,

@@ -888,6 +888,18 @@ class TestSleepWebhook:
             ("com.apple.health.BBBB", "Test Watch", "Watch7,5")
         ]
         assert events[0]["efficiency_percent"] == 75.0
+        assert events[0]["asleep_minutes"] == 360
+
+    def test_time_between_two_parts_of_a_night_is_not_sleep(self, db: Session) -> None:
+        """Without sleep phases only the minutes asleep tell how long the night was."""
+        events = self._upload(
+            db,
+            str(UserFactory().id),
+            ("sleeping", "2026-03-22T22:00:00Z", "2026-03-23T01:00:00Z", self.WATCH),
+            ("sleeping", "2026-03-23T02:00:00Z", "2026-03-23T05:00:00Z", self.WATCH),
+        )
+
+        assert [(e["duration_seconds"], e["asleep_minutes"]) for e in events] == [(7 * 3600, 360)]
 
     def test_time_in_bed_is_not_sent_as_sleep(self, db: Session) -> None:
         """No efficiency until a sample says "asleep", also after the saved night is merged."""
@@ -898,7 +910,9 @@ class TestSleepWebhook:
         asleep = self._upload(db, user_id, ("deep", "2026-03-23T00:00:00Z", "2026-03-23T02:00:00Z", self.IPHONE))
 
         assert [e["efficiency_percent"] for e in first + merged] == [None, None]
+        assert [e["asleep_minutes"] for e in first + merged] == [None, None]
         assert [e["source_app_id"] for e in first + merged] == ["com.apple.health.AAAA"] * 2
         assert merged[0]["duration_seconds"] == 2 * 3600
         assert asleep[0]["efficiency_percent"] is not None
+        assert asleep[0]["asleep_minutes"] == 120
         assert asleep[0]["stages"]["deep_minutes"] == 120
