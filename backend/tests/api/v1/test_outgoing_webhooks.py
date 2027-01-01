@@ -26,6 +26,7 @@ from app.services.outgoing_webhooks.events import (
     on_sleep_created,
     on_timeseries_batch_saved,
     on_workout_created,
+    webhook_source,
 )
 from app.utils.security import create_access_token
 from tests.factories import DeveloperFactory
@@ -207,6 +208,36 @@ class TestWebhookEmit:
         # sample_count reflects the full batch in every chunk
         assert first_data["sample_count"] == len(large_samples)
         assert second_data["sample_count"] == len(large_samples)
+
+    def test_source_leaves_out_the_name_of_an_apple_device(self) -> None:
+        """A phone's or watch's name can hold a person's name; an app's name can't."""
+        watch = webhook_source("apple", "Watch7,5", "Ana's Watch", "com.apple.health.BBBB")
+        app = webhook_source("apple", "iPhone15,2", "Oura", "com.ouraring.oura")
+
+        assert watch == {"provider": "apple", "device": "Watch7,5", "name": None, "app_id": "com.apple.health.BBBB"}
+        assert app["name"] == "Oura"
+
+    @patch("app.integrations.celery.tasks.emit_webhook_event_task.emit_webhook_event")
+    def test_corrected_batch_gets_its_own_idempotency_key(self, mock_task: MagicMock) -> None:
+        """Svix drops a repeated key, so a changed value needs a new one and a plain resend must not."""
+        uid = uuid4()
+
+        def key(value: float) -> str:
+            mock_task.reset_mock()
+            on_timeseries_batch_saved(
+                user_id=uid,
+                provider="samsung",
+                series_type="steps",
+                sample_count=1,
+                start_time="2026-04-16T06:00:00+00:00",
+                end_time="2026-04-16T06:00:00+00:00",
+                samples=[{"timestamp": "2026-04-16T06:00:00+00:00", "value": value}],
+            )
+            return mock_task.delay.call_args_list[0].kwargs["idempotency_key"]
+
+        assert key(100.0) == key(100.0)
+        assert key(100.0) != key(250.0)
+        assert len(key(100.0)) <= 256
 
     @patch("app.integrations.celery.tasks.emit_webhook_event_task.emit_webhook_event")
     def test_on_timeseries_skips_unmapped_series_type(self, mock_task: MagicMock) -> None:

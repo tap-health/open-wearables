@@ -7,6 +7,8 @@ happens in the worker process.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import re
 from typing import Any
@@ -33,6 +35,24 @@ _SVIX_ID_SAFE = re.compile(r"[^a-zA-Z0-9\-_.]")
 def _safe_key(raw: str) -> str:
     """Replace characters forbidden in a Svix eventId with underscores."""
     return _SVIX_ID_SAFE.sub("_", raw)
+
+
+def webhook_source(provider: str, device: str | None, name: str | None, app_id: str | None) -> dict[str, str | None]:
+    """Build the ``source`` of a reading: who wrote it.
+
+    Apple's own ids stand for a phone or watch, whose name can hold a person's name, so it is left out.
+    """
+    is_apple = bool(app_id and app_id.startswith("com.apple."))
+    return {"provider": provider, "device": device, "name": None if is_apple else name, "app_id": app_id}
+
+
+def _samples_digest(samples: list[dict[str, Any]]) -> str:
+    """Short fingerprint of a batch.
+
+    Part of the idempotency key, so that a corrected value is delivered: with the
+    time range alone, Svix takes a resend with new values for a duplicate.
+    """
+    return hashlib.sha256(json.dumps(samples, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
 def _dispatch(
@@ -115,6 +135,8 @@ def on_sleep_created(
     efficiency_percent: float | None = None,
     stages: dict[str, int | None] | None = None,
     is_nap: bool | None = None,
+    source_name: str | None = None,
+    source_app_id: str | None = None,
 ) -> None:
     _dispatch(
         WebhookEventType.SLEEP_CREATED,
@@ -127,7 +149,7 @@ def on_sleep_created(
                 "end_time": end_time,
                 "zone_offset": zone_offset,
                 "duration_seconds": duration_seconds,
-                "source": {"provider": provider, "device": device},
+                "source": webhook_source(provider, device, source_name, source_app_id),
                 "efficiency_percent": efficiency_percent,
                 "stages": stages,
                 "is_nap": is_nap,
@@ -183,7 +205,10 @@ def on_timeseries_batch_saved(
         )
 
     if len(samples) <= SVIX_MAX_SAMPLES_PER_EVENT:
-        base_key = f"timeseries.{user_id}.{provider}.{series_type}.{start_time or ''}.{end_time or ''}"
+        base_key = (
+            f"timeseries.{user_id}.{provider}.{series_type}.{start_time or ''}.{end_time or ''}"
+            f".{_samples_digest(samples)}"
+        )
         data: dict[str, Any] = {
             "user_id": str(user_id),
             "provider": provider,
@@ -204,7 +229,8 @@ def on_timeseries_batch_saved(
             chunk_start = chunk[0]["timestamp"] if chunk else start_time
             chunk_end = chunk[-1]["timestamp"] if chunk else end_time
             base_key = (
-                f"timeseries.{user_id}.{provider}.{series_type}.{start_time or ''}.{end_time or ''}.chunk{chunk_index}"
+                f"timeseries.{user_id}.{provider}.{series_type}.{start_time or ''}.{end_time or ''}"
+                f".chunk{chunk_index}.{_samples_digest(chunk)}"
             )
             data = {
                 "user_id": str(user_id),

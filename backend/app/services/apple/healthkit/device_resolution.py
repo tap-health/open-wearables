@@ -39,6 +39,13 @@ def _get_original_source_name(source: SourceInfo | None) -> str | None:
     return None
 
 
+def get_source_app_id(source: SourceInfo | None) -> str | None:
+    """Return the id of the app that wrote the record (HealthKit bundle id or Health Connect package name)."""
+    if not source:
+        return None
+    return source.app_id or source.bundle_identifier or None
+
+
 def extract_device_info(source: SourceInfo | None) -> tuple[str | None, str | None, str | None]:
     """Extract device information from SourceInfo.
 

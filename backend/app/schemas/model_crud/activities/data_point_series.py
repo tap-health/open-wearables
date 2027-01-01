@@ -29,6 +29,10 @@ class TimeSeriesSampleCreate(TimeSeriesSampleBase):
     provider: str | None = None
     user_connection_id: UUID | None = None
     software_version: str | None = None
+    source_app_id: str | None = Field(
+        None,
+        description="Bundle id / package name of the app that wrote the sample. Sent in webhooks, not stored.",
+    )
 
 
 class TimeSeriesSampleUpdate(TimeSeriesSampleBase):

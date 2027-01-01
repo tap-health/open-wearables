@@ -6,10 +6,19 @@ from app.constants.series_types.sdk import SleepPhase
 from app.constants.sleep import SleepStageType
 
 
+class SleepWriter(BaseModel):
+    """The app or device that recorded a sleep sample."""
+
+    app_id: str | None = None
+    name: str | None = None
+    device_model: str | None = None
+
+
 class SleepStateStage(BaseModel):
     stage: SleepStageType
     start_time: datetime
     end_time: datetime
+    writer: SleepWriter | None = None
 
 
 class SleepState(BaseModel):

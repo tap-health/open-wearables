@@ -31,6 +31,7 @@ from app.services.apple.healthkit.sleep_service import (
     finish_sleep,
     handle_sleep_data,
 )
+from tests.factories import UserFactory
 
 
 def _dt(iso: str) -> datetime:
@@ -839,3 +840,65 @@ class TestHistoricalBulkUploadMerging:
         assert SleepStageType.LIGHT in stage_types
         assert SleepStageType.DEEP in stage_types
         assert SleepStageType.REM in stage_types
+
+
+class TestSleepWebhook:
+    """The event of a night that a phone uploads, through the real save."""
+
+    WATCH = {"appId": "com.apple.health.BBBB", "name": "Test Watch", "deviceModel": "Watch7,5"}
+    IPHONE = {"appId": "com.apple.health.AAAA", "name": "Test iPhone", "deviceModel": "iPhone15,2"}
+
+    @staticmethod
+    def _upload(db: Session, user_id: str, *samples: tuple[str, str, str, dict[str, str]]) -> list[dict]:
+        """Save (stage, start, end, source) samples and return the events that were sent for them."""
+        request = SyncRequest.model_validate(
+            {
+                "provider": "apple",
+                "sdkVersion": "1.0.0",
+                "syncTimestamp": "2026-03-23T12:00:00Z",
+                "data": {
+                    "records": [],
+                    "workouts": [],
+                    "sleep": [
+                        {"id": str(uuid4()), "stage": stage, "startDate": start, "endDate": end, "source": source}
+                        for stage, start, end, source in samples
+                    ],
+                },
+            }
+        )
+        with (
+            patch("app.integrations.celery.tasks.finalize_stale_sleep_task.finalize_stale_sleeps"),
+            patch("app.services.event_record_service.svix_service.is_enabled", return_value=True),
+            patch("app.services.event_record_service.on_sleep_created") as emitted,
+        ):
+            handle_sleep_data(db, request, user_id)
+        return [call.kwargs for call in emitted.call_args_list]
+
+    def test_names_who_recorded_the_sleep_and_needs_no_later_commit(self, db: Session) -> None:
+        """The iPhone opens the night with "in bed", but the Watch records the sleep."""
+        events = self._upload(
+            db,
+            str(UserFactory().id),
+            ("in_bed", "2026-03-22T22:00:00Z", "2026-03-23T06:00:00Z", self.IPHONE),
+            ("light", "2026-03-22T23:00:00Z", "2026-03-23T02:00:00Z", self.WATCH),
+            ("deep", "2026-03-23T02:00:00Z", "2026-03-23T05:00:00Z", self.WATCH),
+        )
+
+        assert [(e["source_app_id"], e["source_name"], e["device"]) for e in events] == [
+            ("com.apple.health.BBBB", "Test Watch", "Watch7,5")
+        ]
+        assert events[0]["efficiency_percent"] == 75.0
+
+    def test_time_in_bed_is_not_sent_as_sleep(self, db: Session) -> None:
+        """No efficiency until a sample says "asleep", also after the saved night is merged."""
+        user_id = str(UserFactory().id)
+
+        first = self._upload(db, user_id, ("in_bed", "2026-03-22T22:00:00Z", "2026-03-22T23:00:00Z", self.IPHONE))
+        merged = self._upload(db, user_id, ("in_bed", "2026-03-22T23:00:00Z", "2026-03-23T00:00:00Z", self.IPHONE))
+        asleep = self._upload(db, user_id, ("deep", "2026-03-23T00:00:00Z", "2026-03-23T02:00:00Z", self.IPHONE))
+
+        assert [e["efficiency_percent"] for e in first + merged] == [None, None]
+        assert [e["source_app_id"] for e in first + merged] == ["com.apple.health.AAAA"] * 2
+        assert merged[0]["duration_seconds"] == 2 * 3600
+        assert asleep[0]["efficiency_percent"] is not None
+        assert asleep[0]["stages"]["deep_minutes"] == 120

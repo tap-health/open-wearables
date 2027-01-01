@@ -22,11 +22,12 @@ from app.schemas.providers.mobile_sdk import (
     SLEEP_START_STATES,
     SleepState,
     SleepStateStage,
+    SleepWriter,
 )
 from app.schemas.providers.mobile_sdk import (
     SyncRequest as SDKSyncRequest,
 )
-from app.services.apple.healthkit.device_resolution import extract_device_info
+from app.services.apple.healthkit.device_resolution import extract_device_info, get_source_app_id
 from app.services.event_record_service import event_record_service
 from app.utils.structured_logging import log_structured
 
@@ -123,6 +124,7 @@ def _apply_transition(
     source_name: str | None = None,
     device_model: str | None = None,
     zone_offset: str | None = None,
+    source_app_id: str | None = None,
 ) -> SleepState:
     """Apply a transition to the sleep state."""
 
@@ -187,6 +189,7 @@ def _apply_transition(
             stage=stage_label,
             start_time=start_time,
             end_time=end_time,
+            writer=SleepWriter(app_id=source_app_id, name=source_name, device_model=device_model),
         )
     )
 
@@ -260,6 +263,7 @@ def handle_sleep_data(
         for sjson in unique_data:
             # Extract device info
             device_model, software_version, original_source_name = extract_device_info(sjson.source)
+            source_app_id = get_source_app_id(sjson.source)
 
             sleep_phase = get_apple_sleep_phase(sjson.stage)
 
@@ -292,6 +296,7 @@ def handle_sleep_data(
                 original_source_name,
                 device_model,
                 sjson.zoneOffset,
+                source_app_id,
             )
 
         # Persist the accumulated state to Redis only once after processing the entire batch
@@ -320,6 +325,27 @@ def handle_sleep_data(
     # Dispatch the stale-sleep task so sessions that have gone quiet (including
     # other users' sessions) are finalised promptly without waiting for the next beat.
     finalize_stale_sleeps.delay()
+
+
+def _asleep_stages(stages: list[SleepStateStage]) -> list[SleepStateStage]:
+    """Return the samples that count as sleep: the detailed phases, or plain "sleeping" when there are none."""
+    return [s for s in stages if s.stage in ("light", "deep", "rem")] or [s for s in stages if s.stage == "sleeping"]
+
+
+def _main_writer(stages: list[SleepStateStage]) -> SleepWriter | None:
+    """Return who recorded most of the sleep, or of the night when nobody recorded sleep.
+
+    An iPhone often opens the night with "in bed" while the watch records the sleep itself.
+    """
+    seconds: dict[str, float] = {}
+    writers: dict[str, SleepWriter] = {}
+    for stage in _asleep_stages(stages) or stages:
+        if stage.writer is None:
+            continue
+        writer_key = stage.writer.model_dump_json()
+        writers[writer_key] = stage.writer
+        seconds[writer_key] = seconds.get(writer_key, 0) + (stage.end_time - stage.start_time).total_seconds()
+    return writers[max(seconds, key=lambda k: seconds[k])] if seconds else None
 
 
 def _calculate_final_metrics(stages: list[SleepStateStage]) -> tuple[dict, list[SleepStage]]:
@@ -437,7 +463,8 @@ def finish_sleep(db_session: DbSession, user_id: str, state: SleepState) -> None
 
     # Recalculate metrics from stages to handle overlaps/duplicates
     # state.stages is a list[SleepStateStage]
-    metrics, cleaned_stages = _calculate_final_metrics(state.stages)
+    all_stages = state.stages
+    metrics, cleaned_stages = _calculate_final_metrics(all_stages)
 
     if cleaned_stages:
         start_time = cleaned_stages[0].start_time
@@ -466,9 +493,15 @@ def finish_sleep(db_session: DbSession, user_id: str, state: SleepState) -> None
             for s in adjacent.detail.sleep_stages:
                 with contextlib.suppress(Exception):
                     existing_state_stages.append(SleepStateStage.model_validate(s))
+            # A night of only "in bed" is saved as "sleeping" without an efficiency: turn it back.
+            if adjacent.detail.sleep_efficiency_score is None:
+                for stage in existing_state_stages:
+                    if stage.stage == SleepStageType.SLEEPING:
+                        stage.stage = SleepStageType.IN_BED
 
         # Recalculate from the union of both stage lists.
-        metrics, cleaned_stages = _calculate_final_metrics(existing_state_stages + state.stages)
+        all_stages = existing_state_stages + state.stages
+        metrics, cleaned_stages = _calculate_final_metrics(all_stages)
 
         # Expand the session window to cover both records.
         start_time = min(adjacent.start_datetime, start_time)
@@ -487,8 +520,11 @@ def finish_sleep(db_session: DbSession, user_id: str, state: SleepState) -> None
         metrics["sleeping_seconds"] + metrics["light_seconds"] + metrics["deep_seconds"] + metrics["rem_seconds"]
     )
     time_in_bed_seconds = max(metrics["in_bed_seconds"], total_sleep_seconds + metrics["awake_seconds"])
+    # Without a sample that says "asleep" only the time in bed is known.
     sleep_efficiency = (
-        Decimal(str(total_sleep_seconds / time_in_bed_seconds * 100)) if time_in_bed_seconds > 0 else None
+        Decimal(str(total_sleep_seconds / time_in_bed_seconds * 100))
+        if time_in_bed_seconds > 0 and _asleep_stages(all_stages)
+        else None
     )
 
     sleep_record = EventRecordCreate(
@@ -524,7 +560,9 @@ def finish_sleep(db_session: DbSession, user_id: str, state: SleepState) -> None
         created_or_existing_record = event_record_service.create(db_session, sleep_record)
         # Always use the returned record's ID (whether newly created or existing)
         detail_for_record = detail.model_copy(update={"record_id": created_or_existing_record.id})
-        event_record_service.create_detail(db_session, detail_for_record, detail_type="sleep")
+        event_record_service.create_detail(
+            db_session, detail_for_record, detail_type="sleep", sleep_writer=_main_writer(all_stages)
+        )
         # Delete from Redis only after a successful DB write so a transient error
         # keeps the session available for the next periodic finalization attempt.
         delete_sleep_state(user_id)

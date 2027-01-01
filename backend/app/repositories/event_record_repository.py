@@ -62,6 +62,7 @@ class EventRecordRepository(
             "provider",
             "user_connection_id",
             "software_version",
+            "source_app_id",
         ):
             creation_data.pop(redundant_key, None)
         return data_source_id, self.model(**creation_data)

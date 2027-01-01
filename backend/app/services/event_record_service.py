@@ -33,6 +33,7 @@ from app.schemas.model_crud.activities import (
     ScoreComponent,
 )
 from app.schemas.model_crud.activities.sleep import SleepStage
+from app.schemas.providers.mobile_sdk import SleepWriter
 from app.schemas.responses.activity import SleepSession, SleepStagesSummary, Workout, WorkoutDetailed
 from app.schemas.utils import (
     PaginatedResponse,
@@ -114,17 +115,19 @@ class EventRecordService(
         db_session: DbSession,
         detail: EventRecordDetailCreate,
         detail_type: str = "workout",
+        sleep_writer: SleepWriter | None = None,
     ) -> EventRecordDetail:
+        """Save the detail and fire the record's webhook.
+
+        ``sleep_writer`` names who recorded the night when that isn't the record's data source.
+        """
         result = self.event_record_detail_repo.create(db_session, detail, detail_type=detail_type)
         record = db_session.get(EventRecord, detail.record_id)
         if record is not None and record.data_source_id is not None:
             data_source = db_session.get(DataSource, record.data_source_id)
             if data_source is not None:
-                _record, _data_source, _detail = record, data_source, detail
-
-                @sa_event.listens_for(db_session, "after_commit", once=True)
-                def _dispatch_webhook(session: DbSession) -> None:  # noqa: ARG001
-                    self._emit_event_record_webhook(_record, _data_source, _detail)
+                # The repository has already committed: waiting for a next commit loses the last event.
+                self._emit_event_record_webhook(record, data_source, detail, sleep_writer)
 
         return result  # ty:ignore[invalid-return-type]
 
@@ -227,6 +230,8 @@ class EventRecordService(
                 user_id=user_id,
                 provider=record.provider or record.source_name,
                 device=record.device_model,
+                source_name=record.source,
+                source_app_id=record.source_app_id,
                 start_time=result.start_datetime.isoformat(),
                 end_time=result.end_datetime.isoformat(),
                 zone_offset=record.zone_offset,
@@ -480,6 +485,7 @@ class EventRecordService(
         record: EventRecord,
         data_source: DataSource,
         detail: EventRecordDetailCreate,
+        sleep_writer: SleepWriter | None = None,
     ) -> None:
         """Fire the appropriate outgoing webhook for a newly created event record."""
         if not svix_service.is_enabled():
@@ -502,7 +508,9 @@ class EventRecordService(
                 record_id=record.id,
                 user_id=data_source.user_id,
                 provider=provider,
-                device=device,
+                device=sleep_writer.device_model if sleep_writer else device,
+                source_name=sleep_writer.name if sleep_writer else data_source.source,
+                source_app_id=sleep_writer.app_id if sleep_writer else None,
                 start_time=record.start_datetime.isoformat(),
                 end_time=record.end_datetime.isoformat(),
                 zone_offset=zone_offset,

@@ -61,6 +61,10 @@ class EventRecordCreate(EventRecordBase):
     user_connection_id: UUID | None = None
     data_source_id: UUID | None = None
     software_version: str | None = None
+    source_app_id: str | None = Field(
+        None,
+        description="Bundle id / package name of the app that wrote the record. Sent in webhooks, not stored.",
+    )
 
 
 class EventRecordUpdate(EventRecordBase):

@@ -30,7 +30,7 @@ from app.schemas.utils import (
     TimeseriesMetadata,
 )
 from app.services.outgoing_webhooks import svix as svix_service
-from app.services.outgoing_webhooks.events import on_timeseries_batch_saved
+from app.services.outgoing_webhooks.events import on_timeseries_batch_saved, webhook_source
 from app.services.services import AppService
 from app.utils.exceptions import handle_exceptions
 from app.utils.pagination import encode_cursor
@@ -90,7 +90,7 @@ class TimeSeriesService(
                         "type": series_type_value,
                         "value": float(s.value),
                         "unit": unit,
-                        "source": {"provider": provider, "device": s.device_model},
+                        "source": webhook_source(provider, s.device_model, s.source, s.source_app_id),
                     }
                     for s in sorted_samples
                 ]
