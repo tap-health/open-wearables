@@ -40,10 +40,11 @@ def _safe_key(raw: str) -> str:
 def webhook_source(provider: str, device: str | None, name: str | None, app_id: str | None) -> dict[str, str | None]:
     """Build the ``source`` of a reading: who wrote it.
 
-    Apple's own ids stand for a phone or watch, whose name can hold a person's name, so it is left out.
+    The name of a phone or watch can hold a person's name, so it is left out for Apple's own ids,
+    and for Apple data without an id, where it may be one.
     """
-    is_apple = bool(app_id and app_id.startswith("com.apple."))
-    return {"provider": provider, "device": device, "name": None if is_apple else name, "app_id": app_id}
+    may_be_a_device = app_id.startswith("com.apple.") if app_id else provider == "apple"
+    return {"provider": provider, "device": device, "name": None if may_be_a_device else name, "app_id": app_id}
 
 
 def _samples_digest(samples: list[dict[str, Any]]) -> str:

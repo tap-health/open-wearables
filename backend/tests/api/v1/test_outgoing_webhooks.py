@@ -216,6 +216,8 @@ class TestWebhookEmit:
 
         assert watch == {"provider": "apple", "device": "Watch7,5", "name": None, "app_id": "com.apple.health.BBBB"}
         assert app["name"] == "Oura"
+        assert webhook_source("apple", "iPhone15,2", "Ana's iPhone", None)["name"] is None
+        assert webhook_source("garmin", "Forerunner 255", "Garmin", None)["name"] == "Garmin"
 
     @patch("app.integrations.celery.tasks.emit_webhook_event_task.emit_webhook_event")
     def test_corrected_batch_gets_its_own_idempotency_key(self, mock_task: MagicMock) -> None:
