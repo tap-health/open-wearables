@@ -40,10 +40,11 @@ def _safe_key(raw: str) -> str:
 def webhook_source(provider: str, device: str | None, name: str | None, app_id: str | None) -> dict[str, str | None]:
     """Build the ``source`` of a reading: who wrote it.
 
-    Apple's own ids stand for a phone or watch, whose name can hold a person's name, so it is left out.
+    The name of a phone or watch can hold a person's name, so it is left out for Apple's own ids,
+    and for Apple data without an id, where it may be one.
     """
-    is_apple = bool(app_id and app_id.startswith("com.apple."))
-    return {"provider": provider, "device": device, "name": None if is_apple else name, "app_id": app_id}
+    may_be_a_device = app_id.startswith("com.apple.") if app_id else provider == "apple"
+    return {"provider": provider, "device": device, "name": None if may_be_a_device else name, "app_id": app_id}
 
 
 def _samples_digest(samples: list[dict[str, Any]]) -> str:
@@ -133,6 +134,7 @@ def on_sleep_created(
     zone_offset: str | None,
     duration_seconds: float | None,
     efficiency_percent: float | None = None,
+    asleep_minutes: int | None = None,
     stages: dict[str, int | None] | None = None,
     is_nap: bool | None = None,
     source_name: str | None = None,
@@ -151,6 +153,7 @@ def on_sleep_created(
                 "duration_seconds": duration_seconds,
                 "source": webhook_source(provider, device, source_name, source_app_id),
                 "efficiency_percent": efficiency_percent,
+                "asleep_minutes": asleep_minutes,
                 "stages": stages,
                 "is_nap": is_nap,
             },

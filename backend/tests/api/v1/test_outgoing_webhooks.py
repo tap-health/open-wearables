@@ -95,6 +95,7 @@ class TestWebhookEmit:
             zone_offset=None,
             duration_seconds=28800,
             efficiency_percent=85.0,
+            asleep_minutes=390,
             stages={"deep_minutes": 90, "rem_minutes": 60, "light_minutes": 120, "awake_minutes": 10},
             is_nap=False,
         )
@@ -102,6 +103,7 @@ class TestWebhookEmit:
         args = mock_task.delay.call_args
         assert args[0][0] == "sleep.created"
         assert args[0][1]["data"]["efficiency_percent"] == 85.0
+        assert args[0][1]["data"]["asleep_minutes"] == 390
         assert args[0][1]["data"]["stages"]["deep_minutes"] == 90
 
     @patch("app.integrations.celery.tasks.emit_webhook_event_task.emit_webhook_event")
@@ -216,6 +218,8 @@ class TestWebhookEmit:
 
         assert watch == {"provider": "apple", "device": "Watch7,5", "name": None, "app_id": "com.apple.health.BBBB"}
         assert app["name"] == "Oura"
+        assert webhook_source("apple", "iPhone15,2", "Ana's iPhone", None)["name"] is None
+        assert webhook_source("garmin", "Forerunner 255", "Garmin", None)["name"] == "Garmin"
 
     @patch("app.integrations.celery.tasks.emit_webhook_event_task.emit_webhook_event")
     def test_corrected_batch_gets_its_own_idempotency_key(self, mock_task: MagicMock) -> None:

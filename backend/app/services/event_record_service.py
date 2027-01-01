@@ -237,6 +237,7 @@ class EventRecordService(
                 zone_offset=record.zone_offset,
                 duration_seconds=result.duration_seconds,
                 efficiency_percent=float(eff) if eff is not None else None,
+                asleep_minutes=final_detail.sleep_total_duration_minutes if eff is not None else None,
                 stages={
                     "awake_minutes": final_detail.sleep_awake_minutes,
                     "light_minutes": final_detail.sleep_light_minutes,
@@ -516,6 +517,7 @@ class EventRecordService(
                 zone_offset=zone_offset,
                 duration_seconds=record.duration_seconds,
                 efficiency_percent=float(eff) if eff is not None else None,
+                asleep_minutes=detail.sleep_total_duration_minutes if eff is not None else None,
                 stages={
                     "awake_minutes": detail.sleep_awake_minutes,
                     "light_minutes": detail.sleep_light_minutes,
