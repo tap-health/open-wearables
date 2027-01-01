@@ -26,6 +26,7 @@ from app.services.outgoing_webhooks.events import (
     on_sleep_created,
     on_timeseries_batch_saved,
     on_workout_created,
+    webhook_source,
 )
 from app.utils.security import create_access_token
 from tests.factories import DeveloperFactory
@@ -207,6 +208,14 @@ class TestWebhookEmit:
         # sample_count reflects the full batch in every chunk
         assert first_data["sample_count"] == len(large_samples)
         assert second_data["sample_count"] == len(large_samples)
+
+    def test_source_leaves_out_the_name_of_an_apple_device(self) -> None:
+        """A phone's or watch's name can hold a person's name; an app's name can't."""
+        watch = webhook_source("apple", "Watch7,5", "Ana's Watch", "com.apple.health.BBBB")
+        app = webhook_source("apple", "iPhone15,2", "Oura", "com.ouraring.oura")
+
+        assert watch == {"provider": "apple", "device": "Watch7,5", "name": None, "app_id": "com.apple.health.BBBB"}
+        assert app["name"] == "Oura"
 
     @patch("app.integrations.celery.tasks.emit_webhook_event_task.emit_webhook_event")
     def test_corrected_batch_gets_its_own_idempotency_key(self, mock_task: MagicMock) -> None:

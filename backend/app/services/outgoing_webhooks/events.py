@@ -37,6 +37,15 @@ def _safe_key(raw: str) -> str:
     return _SVIX_ID_SAFE.sub("_", raw)
 
 
+def webhook_source(provider: str, device: str | None, name: str | None, app_id: str | None) -> dict[str, str | None]:
+    """Build the ``source`` of a reading: who wrote it.
+
+    Apple's own ids stand for a phone or watch, whose name can hold a person's name, so it is left out.
+    """
+    is_apple = bool(app_id and app_id.startswith("com.apple."))
+    return {"provider": provider, "device": device, "name": None if is_apple else name, "app_id": app_id}
+
+
 def _samples_digest(samples: list[dict[str, Any]]) -> str:
     """Short fingerprint of a batch.
 
@@ -140,12 +149,7 @@ def on_sleep_created(
                 "end_time": end_time,
                 "zone_offset": zone_offset,
                 "duration_seconds": duration_seconds,
-                "source": {
-                    "provider": provider,
-                    "device": device,
-                    "name": source_name,
-                    "app_id": source_app_id,
-                },
+                "source": webhook_source(provider, device, source_name, source_app_id),
                 "efficiency_percent": efficiency_percent,
                 "stages": stages,
                 "is_nap": is_nap,

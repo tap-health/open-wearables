@@ -368,8 +368,8 @@ class TestAppleSDKImport:
             **SDK_ENVELOPE,
             "data": {
                 "records": [
-                    steps("com.apple.health.AAAA", "Test iPhone", "iPhone15,2"),
-                    steps("com.apple.health.BBBB", "Test Watch", "Watch7,5"),
+                    steps("com.apple.health.AAAA", None, "iPhone15,2"),
+                    steps("com.apple.health.BBBB", None, "Watch7,5"),
                 ],
                 "sleep": [],
                 "workouts": [],
@@ -382,8 +382,8 @@ class TestAppleSDKImport:
 
         sent = emitted.call_args.kwargs["samples"]
         assert sorted((s["source"]["app_id"], s["source"]["name"], s["source"]["device"]) for s in sent) == [
-            ("com.apple.health.AAAA", "Test iPhone", "iPhone15,2"),
-            ("com.apple.health.BBBB", "Test Watch", "Watch7,5"),
+            ("com.apple.health.AAAA", None, "iPhone15,2"),
+            ("com.apple.health.BBBB", None, "Watch7,5"),
         ]
         assert {s["zone_offset"] for s in sent} == {"-04:00"}
 

@@ -5,6 +5,7 @@ from .sleep_state import (
     SLEEP_START_STATES,
     SleepState,
     SleepStateStage,
+    SleepWriter,
 )
 from .sync_request import (
     OSVersion,
@@ -21,6 +22,7 @@ __all__ = [
     # SleepState
     "SleepState",
     "SleepStateStage",
+    "SleepWriter",
     "SLEEP_START_STATES",
     # SyncRequest
     "SyncRequest",

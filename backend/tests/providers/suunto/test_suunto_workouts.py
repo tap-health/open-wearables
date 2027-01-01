@@ -367,7 +367,7 @@ class TestSuuntoWorkouts:
     ) -> None:
         """Webhook push path must persist both the event_record and its detail.
 
-        create_detail is what schedules the after_commit listener that emits
+        create_detail is what emits
         the workout.created outgoing webhook, so skipping it silently drops
         live workouts from every downstream consumer.
         """
