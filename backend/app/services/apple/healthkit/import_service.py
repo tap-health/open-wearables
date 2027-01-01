@@ -34,7 +34,7 @@ from app.services.event_record_service import event_record_service
 from app.services.timeseries_service import timeseries_service
 from app.utils.structured_logging import log_structured
 
-from .device_resolution import extract_device_info
+from .device_resolution import extract_device_info, get_source_app_id
 from .sleep_service import handle_sleep_data
 
 
@@ -78,6 +78,7 @@ class ImportService:
                 wjson.zoneOffset,
                 provider,
                 original_source_name,
+                get_source_app_id(wjson.source),
             )
 
             if duration is None:
@@ -152,6 +153,7 @@ class ImportService:
                 zone_offset=rjson.zoneOffset,
                 value=value,
                 series_type=series_type,
+                source_app_id=get_source_app_id(rjson.source),
             )
 
             match series_type:
@@ -182,6 +184,7 @@ class ImportService:
         zone_offset: str | None,
         provider: str,
         source_name: str | None,
+        source_app_id: str | None,
     ) -> tuple[EventRecordMetrics, list[TimeSeriesSampleCreate], int | float | None]:
         """
         Returns a tuple with the metrics, time series samples, and duration.
@@ -215,6 +218,7 @@ class ImportService:
                     zone_offset=zone_offset,
                     value=value,
                     series_type=series_type,
+                    source_app_id=source_app_id,
                 )
                 time_series_samples.append(sample)
                 continue

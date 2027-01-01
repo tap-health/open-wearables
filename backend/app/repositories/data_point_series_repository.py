@@ -67,6 +67,7 @@ class DataPointSeriesRepository(
             "provider",
             "user_connection_id",
             "software_version",
+            "source_app_id",
             "series_type",
             "data_source_id",
         ):

@@ -17,6 +17,7 @@ from app.models import EventRecord, WorkoutDetails
 from app.schemas.enums import SeriesType
 from app.schemas.providers.mobile_sdk import SyncRequest as SDKSyncRequest
 from app.services.apple.healthkit.import_service import ImportService
+from app.services.timeseries_service import timeseries_service
 from tests.factories import UserFactory
 
 SDK_ENVELOPE: dict[str, str] = {
@@ -342,6 +343,63 @@ class TestAppleSDKImport:
         result = import_service.load_data(db, sample_sdk_payload, str(user.id))
 
         assert result["records_saved"] >= 0
+
+    def test_step_webhook_names_the_writing_app(
+        self,
+        db: Session,
+        import_service: ImportService,
+    ) -> None:
+        """iPhone and Watch steps for the same minute must be tellable apart by the consumer."""
+        user = UserFactory()
+
+        def steps(app_id: str, name: str, model: str) -> dict[str, Any]:
+            return {
+                "id": str(uuid4()),
+                "type": "HKQuantityTypeIdentifierStepCount",
+                "unit": "count",
+                "value": 66,
+                "startDate": "2025-04-10T08:00:00Z",
+                "endDate": "2025-04-10T08:05:00Z",
+                "zoneOffset": "-04:00",
+                "source": {"appId": app_id, "name": name, "deviceModel": model},
+            }
+
+        payload = {
+            **SDK_ENVELOPE,
+            "data": {
+                "records": [
+                    steps("com.apple.health.AAAA", "Test iPhone", "iPhone15,2"),
+                    steps("com.apple.health.BBBB", "Test Watch", "Watch7,5"),
+                ],
+                "sleep": [],
+                "workouts": [],
+            },
+        }
+        samples = import_service._build_statistic_bundles(SDKSyncRequest(**payload), str(user.id))
+
+        with patch("app.services.timeseries_service.on_timeseries_batch_saved") as emitted:
+            timeseries_service._emit_timeseries_webhooks(samples)  # ty:ignore[invalid-argument-type]
+
+        sent = emitted.call_args.kwargs["samples"]
+        assert sorted((s["source"]["app_id"], s["source"]["name"], s["source"]["device"]) for s in sent) == [
+            ("com.apple.health.AAAA", "Test iPhone", "iPhone15,2"),
+            ("com.apple.health.BBBB", "Test Watch", "Watch7,5"),
+        ]
+        assert {s["zone_offset"] for s in sent} == {"-04:00"}
+
+    def test_import_keeps_the_app_id_out_of_the_database_insert(
+        self,
+        db: Session,
+        import_service: ImportService,
+        sample_sdk_payload: dict[str, Any],
+    ) -> None:
+        """The app id is only passed on in the webhook: saving must still work with it present."""
+        user = UserFactory()
+        sample_sdk_payload["data"]["records"][0]["source"]["appId"] = "com.apple.health.AAAA"
+
+        result = import_service.load_data(db, sample_sdk_payload, str(user.id))
+
+        assert result["records_saved"] >= 1
 
     def test_import_empty_payload(
         self,

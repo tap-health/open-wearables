@@ -291,7 +291,9 @@ Every payload envelope has `type` (the event name as a string) and `data`.
     "duration_seconds": 30600.0,
     "source": {
       "provider": "oura",
-      "device": "Oura Ring Gen3"
+      "device": "Oura Ring Gen3",
+      "name": null,
+      "app_id": null
     },
     "efficiency_percent": 87.0,
     "stages": {
@@ -347,7 +349,7 @@ Each timeseries event carries the full sample array so your backend can act on t
         "type": "heart_rate",
         "value": 62,
         "unit": "bpm",
-        "source": { "provider": "garmin", "device": "Forerunner 255" }
+        "source": { "provider": "garmin", "device": "Forerunner 255", "name": null, "app_id": null }
       },
       {
         "timestamp": "2025-12-19T07:35:00+01:00",
@@ -355,7 +357,7 @@ Each timeseries event carries the full sample array so your backend can act on t
         "type": "heart_rate",
         "value": 65,
         "unit": "bpm",
-        "source": { "provider": "garmin", "device": "Forerunner 255" }
+        "source": { "provider": "garmin", "device": "Forerunner 255", "name": null, "app_id": null }
       },
       {
         "timestamp": "2025-12-19T07:40:00+01:00",
@@ -363,14 +365,19 @@ Each timeseries event carries the full sample array so your backend can act on t
         "type": "heart_rate",
         "value": 70,
         "unit": "bpm",
-        "source": { "provider": "garmin", "device": "Forerunner 255" }
+        "source": { "provider": "garmin", "device": "Forerunner 255", "name": null, "app_id": null }
       }
     ]
   }
 }
 ```
 
-Each entry in `samples` matches the schema returned by `GET /api/v1/users/{user_id}/timeseries`, so consumers work with a single schema regardless of whether data comes from a webhook or the pull API.
+Each entry in `samples` follows the schema returned by `GET /api/v1/users/{user_id}/timeseries`. Webhook samples, and `sleep.created`, also say which app wrote the reading:
+
+- `source.app_id` is the writing app's HealthKit bundle id or Health Connect package name, for example `com.sec.android.app.shealth`. Use it to tell apart several apps or devices that write the same metric.
+- `source.name` is the display name of the source. For a phone or watch this can be a device name that contains a person's name.
+
+Both are `null` when the provider does not report them. A batch resent with changed values is delivered as a new event.
 
 <Note>
   **Large batches** (exceeding 2 500 samples) are automatically split into consecutive chunk events to stay within Svix's 1 MB payload limit.  Each chunk event includes `chunk_index` (0-based) and `total_chunks` so you can detect and reassemble split deliveries.  The `sample_count` field always reflects the total number of samples across all chunks.

@@ -436,6 +436,21 @@ class TestCreateOrMergeSleep:
         assert result.start_datetime == start
         assert result.end_datetime == end
 
+    def test_sleep_webhook_names_the_writing_app(self, db: Session) -> None:
+        """The consumer learns which app wrote the night; the app id itself is not stored."""
+        data_source = DataSourceFactory()
+        record = self._record(data_source, self._dt(1, 35), self._dt(8, 51)).model_copy(
+            update={"source": "Oura", "source_app_id": "com.ouraring.oura"}
+        )
+
+        with patch("app.services.event_record_service.on_sleep_created") as emitted:
+            event_record_service.create_or_merge_sleep(
+                db, data_source.user_id, record, self._detail(record.id), self.THRESHOLD
+            )
+
+        assert emitted.call_args.kwargs["source_name"] == "Oura"
+        assert emitted.call_args.kwargs["source_app_id"] == "com.ouraring.oura"
+
     def test_adjacent_within_threshold_is_merged(self, db: Session) -> None:
         """Sessions within threshold_minutes of each other are merged into one record."""
         user = UserFactory()

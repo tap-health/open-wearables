@@ -90,7 +90,12 @@ class TimeSeriesService(
                         "type": series_type_value,
                         "value": float(s.value),
                         "unit": unit,
-                        "source": {"provider": provider, "device": s.device_model},
+                        "source": {
+                            "provider": provider,
+                            "device": s.device_model,
+                            "name": s.source,
+                            "app_id": s.source_app_id,
+                        },
                     }
                     for s in sorted_samples
                 ]

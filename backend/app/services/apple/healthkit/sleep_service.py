@@ -26,7 +26,7 @@ from app.schemas.providers.mobile_sdk import (
 from app.schemas.providers.mobile_sdk import (
     SyncRequest as SDKSyncRequest,
 )
-from app.services.apple.healthkit.device_resolution import extract_device_info
+from app.services.apple.healthkit.device_resolution import extract_device_info, get_source_app_id
 from app.services.event_record_service import event_record_service
 from app.utils.structured_logging import log_structured
 
@@ -90,10 +90,12 @@ def _create_new_sleep_state(
     source_name: str | None = None,
     device_model: str | None = None,
     zone_offset: str | None = None,
+    source_app_id: str | None = None,
 ) -> SleepState:
     return SleepState(
         uuid=id or str(uuid4()),
         source_name=source_name or "unknown",
+        source_app_id=source_app_id,
         device_model=device_model,
         provider=provider,
         zone_offset=zone_offset,
@@ -123,6 +125,7 @@ def _apply_transition(
     source_name: str | None = None,
     device_model: str | None = None,
     zone_offset: str | None = None,
+    source_app_id: str | None = None,
 ) -> SleepState:
     """Apply a transition to the sleep state."""
 
@@ -143,7 +146,9 @@ def _apply_transition(
 
     if delta_seconds > settings.sleep_end_gap_minutes * 60:
         finish_sleep(db_session, user_id, state)
-        state = _create_new_sleep_state(start_time, end_time, uuid, provider, source_name, device_model, zone_offset)
+        state = _create_new_sleep_state(
+            start_time, end_time, uuid, provider, source_name, device_model, zone_offset, source_app_id
+        )
 
     if zone_offset and not state.zone_offset:
         state.zone_offset = zone_offset
@@ -260,6 +265,7 @@ def handle_sleep_data(
         for sjson in unique_data:
             # Extract device info
             device_model, software_version, original_source_name = extract_device_info(sjson.source)
+            source_app_id = get_source_app_id(sjson.source)
 
             sleep_phase = get_apple_sleep_phase(sjson.stage)
 
@@ -278,6 +284,7 @@ def handle_sleep_data(
                     original_source_name,
                     device_model,
                     sjson.zoneOffset,
+                    source_app_id,
                 )
 
             current_state = _apply_transition(
@@ -292,6 +299,7 @@ def handle_sleep_data(
                 original_source_name,
                 device_model,
                 sjson.zoneOffset,
+                source_app_id,
             )
 
         # Persist the accumulated state to Redis only once after processing the entire batch
@@ -505,6 +513,7 @@ def finish_sleep(db_session: DbSession, user_id: str, state: SleepState) -> None
         source=source_for_lookup,
         provider=state.provider,
         device_model=state.device_model,
+        source_app_id=state.source_app_id,
     )
 
     detail = EventRecordDetailCreate(

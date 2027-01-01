@@ -14,13 +14,13 @@ _RECORD_ID = "00000000-0000-0000-0000-000000000001"
 _CONNECTION_ID = "00000000-0000-0000-0000-000000000003"
 
 _SOURCE_GARMIN = {"provider": "garmin", "device": "Garmin Fenix 7"}
-_SOURCE_OURA = {"provider": "oura", "device": "Oura Ring Gen3"}
+_SOURCE_OURA = {"provider": "oura", "device": "Oura Ring Gen3", "name": "Oura", "app_id": None}
 _SOURCE_APPLE = {"provider": "apple", "device": "Apple Watch Series 9"}
 
 
 def _ts_payload(event_type: str, series_type: str, provider: str, unit: str, sample_value: float) -> dict:
     """Build a timeseries group or granular event payload with one example sample."""
-    source = {"provider": provider, "device": None}
+    source = {"provider": provider, "device": None, "name": None, "app_id": None}
     return {
         "type": event_type,
         "data": {
